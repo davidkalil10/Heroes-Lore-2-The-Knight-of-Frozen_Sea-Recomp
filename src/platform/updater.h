@@ -16,8 +16,8 @@
 
 namespace hl {
 
-#define HL_VERSION_TAG "v0.2.18"
-#define HL_VERSION_NUM "0.2.18"
+#define HL_VERSION_TAG "v0.2.19"
+#define HL_VERSION_NUM "0.2.19"
 
 enum class UpdateState {
   IDLE,

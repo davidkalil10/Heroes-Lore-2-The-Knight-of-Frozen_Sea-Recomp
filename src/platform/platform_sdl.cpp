@@ -45,7 +45,14 @@
 #endif
 #endif
 
-#if defined(__SWITCH__) || defined(__linux__) || defined(__unix__)
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#define HL_IOS 1
+#endif
+#endif
+
+#if defined(__SWITCH__) || defined(__linux__) || defined(__unix__) || defined(__APPLE__)
 #include <sys/stat.h>
 #include <sys/types.h>
 #endif
@@ -611,6 +618,12 @@ bool Platform::init(int scale) {
         1280, 720,
         SDL_WINDOW_FULLSCREEN);
   }
+#elif defined(HL_IOS)
+  s_window = SDL_CreateWindow(
+      "Heroes Lore 2: Knight of Frozen Sea",
+      SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+      0, 0,
+      SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI);
 #else
   loadSettings();
   int winW = (s_savedWinW >= 240) ? s_savedWinW : 960;
@@ -722,13 +735,13 @@ bool Platform::init(int scale) {
 
   // Carrega preferências do usuário (Bezel, FPS, Aspect, Fullscreen)
   loadSettings();
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(HL_IOS)
   if (s_isFullscreen) {
     SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
   }
 #endif
   s_frameStartCounter = SDL_GetPerformanceCounter();
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(HL_IOS)
   Platform::showOsdMessage("Heroes Lore 2: Knight of Frozen Sea\nPort Nativo Mobile [PT-BR]");
 #elif defined(__SWITCH__)
   Platform::showOsdMessage("Heroes Lore 2: Knight of Frozen Sea\n[R3: FPS | Sel+Start: 16:9 | Sel+R3: Moldura]");
@@ -824,7 +837,7 @@ struct ActiveFinger {
 
 static std::vector<ActiveFinger> s_activeFingers;
 static int s_touchHeldDirection = 0;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(HL_IOS)
 static bool s_touchOverlayEnabled = true;
 #else
 static bool s_touchOverlayEnabled = false;
@@ -1934,7 +1947,7 @@ bool Platform::pollEvents(VM& vm) {
       }
     }
 
-#if !defined(__ANDROID__) && !defined(__SWITCH__)
+#if !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(HL_IOS)
     // Cliques de mouse no PC Desktop (ignora toques sintetizados de touchscreen)
     else if (ev.type == SDL_MOUSEBUTTONDOWN) {
       if (ev.button.which != SDL_TOUCH_MOUSEID && ev.button.button == SDL_BUTTON_LEFT && g_display && g_display->current) {
@@ -2253,7 +2266,7 @@ void Platform::present() {
   // Renderiza o buffer do jogo J2ME 240x320
   SDL_RenderCopy(s_renderer, s_screenTexture, nullptr, &dstGame);
 
-#if defined(__ANDROID__) || defined(__SWITCH__)
+#if defined(__ANDROID__) || defined(__SWITCH__) || defined(HL_IOS)
   {
     drawGamepad(layout);
   }
@@ -2499,6 +2512,26 @@ std::vector<uint8_t> Platform::readAsset(const std::string& path) {
       std::string alt = "../assets/" + candidate;
       rwLoc = SDL_RWFromFile(alt.c_str(), "rb");
     }
+#ifdef __APPLE__
+    if (!rwLoc) {
+      static std::string s_appleBaseLoc;
+      if (s_appleBaseLoc.empty()) {
+        char* bp = SDL_GetBasePath();
+        if (bp) {
+          s_appleBaseLoc = bp;
+          SDL_free(bp);
+        }
+      }
+      if (!s_appleBaseLoc.empty()) {
+        std::string alt = s_appleBaseLoc + "assets/" + candidate;
+        rwLoc = SDL_RWFromFile(alt.c_str(), "rb");
+        if (!rwLoc) {
+          alt = s_appleBaseLoc + candidate;
+          rwLoc = SDL_RWFromFile(alt.c_str(), "rb");
+        }
+      }
+    }
+#endif
 #ifdef __SWITCH__
     if (!rwLoc) {
       std::string alt = "romfs:/" + candidate;
@@ -2552,6 +2585,28 @@ std::vector<uint8_t> Platform::readAsset(const std::string& path) {
     std::string alt = "../reference/extracted/" + clean;
     rw = SDL_RWFromFile(alt.c_str(), "rb");
   }
+
+#ifdef __APPLE__
+  // No macOS (.app/Contents/Resources/) e iOS (.app/), busca via SDL_GetBasePath()
+  if (!rw) {
+    static std::string s_appleBasePath;
+    if (s_appleBasePath.empty()) {
+      char* bp = SDL_GetBasePath();
+      if (bp) {
+        s_appleBasePath = bp;
+        SDL_free(bp);
+      }
+    }
+    if (!s_appleBasePath.empty()) {
+      std::string alt = s_appleBasePath + "assets/" + clean;
+      rw = SDL_RWFromFile(alt.c_str(), "rb");
+      if (!rw) {
+        alt = s_appleBasePath + clean;
+        rw = SDL_RWFromFile(alt.c_str(), "rb");
+      }
+    }
+  }
+#endif
 
 #ifdef __SWITCH__
   // 5. No Nintendo Switch, tenta via romfs:/
@@ -2609,6 +2664,16 @@ std::string Platform::getStorageDir() {
 #elif defined(__ANDROID__)
   const char* path = SDL_AndroidGetInternalStoragePath();
   if (path && path[0] != '\0') return std::string(path);
+  return ".";
+#elif defined(__APPLE__)
+  char* pref = SDL_GetPrefPath("DavidKalilBraga", "HeroesLore2");
+  if (pref && pref[0] != '\0') {
+    std::string dir(pref);
+    SDL_free(pref);
+    while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
+    return dir;
+  }
+  if (pref) SDL_free(pref);
   return ".";
 #elif defined(__linux__)
   const char* xdg = getenv("XDG_DATA_HOME");

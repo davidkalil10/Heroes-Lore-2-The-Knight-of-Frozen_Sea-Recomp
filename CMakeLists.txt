@@ -10,11 +10,32 @@ else()
     add_compile_options(-Wall -Wextra -Wno-unused-parameter -O3)
 endif()
 
-find_package(SDL2 REQUIRED)
-find_package(SDL2_mixer QUIET)
-if (NOT SDL2_mixer_FOUND)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(SDL2_MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
+if(IOS)
+    enable_language(OBJC OBJCXX)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/SDL2 SDL2-build EXCLUDE_FROM_ALL)
+
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_VENDORED OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_OPUS OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_FLAC OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_MOD OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_MIDI OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_MP3 OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_OGG OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_WAVPACK OFF CACHE BOOL "" FORCE)
+    set(SDL2MIXER_GME OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/SDL2_mixer SDL2_mixer-build EXCLUDE_FROM_ALL)
+else()
+    find_package(SDL2 REQUIRED)
+    find_package(SDL2_mixer QUIET)
+    if (NOT SDL2_mixer_FOUND)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SDL2_MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
+    endif()
 endif()
 
 file(GLOB_RECURSE SRC_FILES
@@ -29,7 +50,17 @@ if(WIN32)
     endif()
 endif()
 
-add_executable(heroes_lore_2 ${SRC_FILES})
+if(IOS)
+    list(APPEND SRC_FILES src/platform/ios_http.mm)
+    add_executable(heroes_lore_2 MACOSX_BUNDLE ${SRC_FILES})
+    set_target_properties(heroes_lore_2 PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.davidbraga.heroeslore2"
+        XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+    )
+else()
+    add_executable(heroes_lore_2 ${SRC_FILES})
+endif()
 
 target_include_directories(heroes_lore_2 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -38,27 +69,41 @@ target_include_directories(heroes_lore_2 PRIVATE
     ${SDL2_MIXER_INCLUDE_DIRS}
 )
 
-if (TARGET SDL2::SDL2main)
-    target_link_libraries(heroes_lore_2 PRIVATE SDL2::SDL2main)
-endif()
-
-if (TARGET SDL2::SDL2)
-    target_link_libraries(heroes_lore_2 PRIVATE SDL2::SDL2)
+if(IOS)
+    target_include_directories(heroes_lore_2 PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL2/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL2_mixer/include
+    )
+    target_link_libraries(heroes_lore_2 PRIVATE
+        SDL2::SDL2main
+        SDL2::SDL2-static
+        SDL2_mixer::SDL2_mixer-static
+        "-framework Foundation"
+        "-framework UIKit"
+    )
 else()
-    target_link_libraries(heroes_lore_2 PRIVATE ${SDL2_LIBRARIES})
-endif()
+    if (TARGET SDL2::SDL2main)
+        target_link_libraries(heroes_lore_2 PRIVATE SDL2::SDL2main)
+    endif()
 
-if (TARGET SDL2_mixer::SDL2_mixer)
-    target_link_libraries(heroes_lore_2 PRIVATE SDL2_mixer::SDL2_mixer)
-elseif (TARGET PkgConfig::SDL2_MIXER)
-    target_link_libraries(heroes_lore_2 PRIVATE PkgConfig::SDL2_MIXER)
-else()
-    target_link_libraries(heroes_lore_2 PRIVATE ${SDL2_MIXER_LIBRARIES})
+    if (TARGET SDL2::SDL2)
+        target_link_libraries(heroes_lore_2 PRIVATE SDL2::SDL2)
+    else()
+        target_link_libraries(heroes_lore_2 PRIVATE ${SDL2_LIBRARIES})
+    endif()
+
+    if (TARGET SDL2_mixer::SDL2_mixer)
+        target_link_libraries(heroes_lore_2 PRIVATE SDL2_mixer::SDL2_mixer)
+    elseif (TARGET PkgConfig::SDL2_MIXER)
+        target_link_libraries(heroes_lore_2 PRIVATE PkgConfig::SDL2_MIXER)
+    else()
+        target_link_libraries(heroes_lore_2 PRIVATE ${SDL2_MIXER_LIBRARIES})
+    endif()
 endif()
 
 if(WIN32)
     target_link_libraries(heroes_lore_2 PRIVATE winhttp)
-elseif(UNIX AND NOT ANDROID AND NOT APPLE)
+elseif(UNIX AND NOT ANDROID AND NOT IOS)
     find_package(CURL REQUIRED)
     target_link_libraries(heroes_lore_2 PRIVATE CURL::libcurl)
 endif()
@@ -98,11 +143,22 @@ if (WIN32)
 endif()
 
 # Cópia automática de assets para permitir execução standalone por duplo clique
-add_custom_command(TARGET heroes_lore_2 POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/reference/extracted"
-        "$<TARGET_FILE_DIR:heroes_lore_2>/assets"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-        "$<TARGET_FILE_DIR:heroes_lore_2>/assets"
-)
+if(IOS)
+    add_custom_command(TARGET heroes_lore_2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/reference/extracted"
+            "$<TARGET_BUNDLE_DIR:heroes_lore_2>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "$<TARGET_BUNDLE_DIR:heroes_lore_2>/assets"
+    )
+else()
+    add_custom_command(TARGET heroes_lore_2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/reference/extracted"
+            "$<TARGET_FILE_DIR:heroes_lore_2>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:heroes_lore_2>/assets"
+    )
+endif()

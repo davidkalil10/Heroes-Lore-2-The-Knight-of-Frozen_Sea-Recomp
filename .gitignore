@@ -1,9 +1,13 @@
 # Build artifacts
 build/
+build_mac/
+build_ios*/
 build_shot/
 bin/
 obj/
 dist_windows/
+dist_macos/
+*.ipa
 AppDir/
 squashfs-root/
 *.AppImage
